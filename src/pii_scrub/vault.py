@@ -6,10 +6,14 @@ import json
 import os
 import re
 from pathlib import Path
-from typing import Iterator, Union
+from typing import Iterable, Iterator, Union
 
 PLACEHOLDER_RE = re.compile(r"<([A-Z][A-Z0-9_]*?)_(\d+)>")
 FORMAT_VERSION = 1
+
+# A placeholder that may still be arriving: "<", "<EMA", "<EMAIL_", "<EMAIL_12".
+_PARTIAL_TAIL_RE = re.compile(r"<[A-Z0-9_]*\Z")
+_MAX_HELD = 64
 
 
 class Vault:
@@ -46,6 +50,25 @@ class Vault:
         return PLACEHOLDER_RE.sub(
             lambda match: self._originals.get(match.group(0), match.group(0)), text
         )
+
+    def stream_restorer(self) -> "StreamRestorer":
+        """Return an object that restores placeholders in chunked model output."""
+        return StreamRestorer(self)
+
+    def restore_stream(self, chunks: Iterable[str]) -> Iterator[str]:
+        """Restore placeholders in an iterable of text chunks, lazily.
+
+        Placeholders split across chunk boundaries are handled; text is only
+        held back while the end of a chunk could still turn into a placeholder.
+        """
+        restorer = StreamRestorer(self)
+        for chunk in chunks:
+            out = restorer.feed(chunk)
+            if out:
+                yield out
+        tail = restorer.flush()
+        if tail:
+            yield tail
 
     def __len__(self) -> int:
         return len(self._originals)
@@ -97,3 +120,28 @@ class Vault:
     def load(cls, path: Union[str, Path]) -> "Vault":
         with open(path, encoding="utf-8") as handle:
             return cls.from_dict(json.load(handle))
+
+
+class StreamRestorer:
+    """Incrementally restores placeholders in text that arrives in pieces.
+
+    Call :meth:`feed` with each chunk and write out what it returns, then call
+    :meth:`flush` once at the end to release anything still held back.
+    """
+
+    def __init__(self, vault: Vault) -> None:
+        self._vault = vault
+        self._held = ""
+
+    def feed(self, chunk: str) -> str:
+        text = self._held + chunk
+        self._held = ""
+        match = _PARTIAL_TAIL_RE.search(text)
+        if match is not None and len(text) - match.start() <= _MAX_HELD:
+            self._held = text[match.start():]
+            text = text[: match.start()]
+        return self._vault.restore(text)
+
+    def flush(self) -> str:
+        text, self._held = self._held, ""
+        return self._vault.restore(text)

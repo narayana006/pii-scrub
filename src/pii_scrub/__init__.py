@@ -17,7 +17,7 @@ from .detectors import (
     verhoeff_valid,
 )
 from .scrubber import Finding, Scrubber, scrub
-from .vault import Vault
+from .vault import StreamRestorer, Vault
 
 __all__ = [
     "AADHAAR",
@@ -32,6 +32,7 @@ __all__ = [
     "Detector",
     "Finding",
     "Scrubber",
+    "StreamRestorer",
     "Vault",
     "callable_detector",
     "luhn_valid",

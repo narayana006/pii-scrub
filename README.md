@@ -163,6 +163,26 @@ reply = vault.restore(model_reply)
 
 `vault.restore` replaces every placeholder it knows and leaves anything else alone, including placeholders the model invented.
 
+### Streaming restore
+
+When the model streams its answer, a placeholder can arrive split across chunks (`<EM` then `AIL_1>`). `restore_stream` handles that: it passes plain text through immediately and holds back only a trailing piece that could still become a placeholder (up to 64 characters).
+
+```python
+for piece in vault.restore_stream(model_chunks):   # any iterable of str
+    print(piece, end="")
+```
+
+For push-style code use `vault.stream_restorer()` and call `feed(chunk)` for each chunk, then `flush()` once at the end:
+
+```python
+r = vault.stream_restorer()
+[r.feed(c) for c in ["Sent to <EM", "AIL_1", "> now"]]
+# ['Sent to ', '', 'jo@example.com now']      (vault holds <EMAIL_1> = jo@example.com)
+r.flush()   # '' - anything still held back, such as an unfinished "<EMAIL_", is released as-is
+```
+
+Joined output always equals `vault.restore(whole_text)`, whatever the chunk sizes. Not available in the TypeScript port yet.
+
 ### One vault for a whole conversation
 
 Pass the vault back in and placeholders stay consistent across messages:
@@ -296,7 +316,7 @@ pii-scrub detect  [FILE] [--json] [--show] [--fail-on-find] [--only LABELS] [--w
 - [x] TypeScript port of the library (in `ts/`; no CLI, not on npm yet)
 - [x] Name and US street address detection (opt-in, heuristic; see above)
 - [x] National ID formats beyond the US SSN (India Aadhaar, Brazil CPF, Canada SIN, UK NINO, Spain DNI; opt-in, Python only)
-- [ ] Streaming restore for token-by-token model output
+- [x] Streaming restore for token-by-token model output (Python only)
 
 ## Limitations
 
